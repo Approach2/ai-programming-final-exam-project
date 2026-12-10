@@ -2,15 +2,19 @@
 """기록 CSV 를 읽어 분류별로 묶어 보는 프로그램.
 
 실행
-    python3 main.py
-
-주의
-    이 코드는 어딘가 고장나 있습니다. 어디가 왜 고장났는지 찾는 것이
-    13주차의 첫 번째 일입니다. 고치기 전에 「명세」부터 복원하세요.
+    python main.py                  config.py 에 적힌 도메인으로 분석
+    python main.py 공부시간          도메인을 골라 분석
+    python main.py 공부시간 월별     분석 뒤에 과목별 월별 비교 표를 덧붙임
 """
 import csv
+import sys
 
 import config
+
+도움말 = """쓰는 법 (낱말 순서는 상관없습니다)
+  python main.py                  config.py 에 적힌 도메인으로 분석
+  python main.py 공부시간          도메인을 골라 분석
+  python main.py 공부시간 월별     분석 뒤에 과목별 월별 비교 표를 덧붙임"""
 
 
 def 읽기(경로):
@@ -105,11 +109,86 @@ def 분석하고_출력하기(남김, 설정):
         print("전체 평균: 분석할 행이 없습니다")
 
 
-def main():
-    설정 = config.설정()
+def 월별_합계(남김):
+    """분류마다 달(YYYY-MM)별 합계를 낸다.
+
+    돌려주는 것:  ({"수학": {"2026-03": 1200, ...}, ...},  ["2026-03", "2026-04", ...])
+    """
+    표 = {}
+    달들 = []
+    for 날짜, 분류, 값 in 남김:
+        달 = 날짜[:7]
+        if 달 not in 달들:
+            달들.append(달)
+        if 분류 not in 표:
+            표[분류] = {}
+        표[분류][달] = 표[분류].get(달, 0) + 값
+    return 표, sorted(달들)
+
+
+def 기록한_날_수(남김):
+    """달마다 기록이 있는 날짜가 며칠인지 센다.  {"2026-03": 25, ...}"""
+    날짜들 = {}
+    for 날짜, 분류, 값 in 남김:
+        날짜들.setdefault(날짜[:7], set()).add(날짜)
+    return {달: len(모음) for 달, 모음 in 날짜들.items()}
+
+
+def 월별_비교_출력(남김, 설정):
+    """분류별 · 월별 합계 표와, 달마다 하루 평균을 찍는다.
+
+    달마다 기록한 날 수가 달라서 (예: 마지막 달은 중간까지만 기록),
+    합계만이 아니라 하루 평균도 같이 보여 준다.
+    """
+    단위 = 설정["단위"]
+    표, 달들 = 월별_합계(남김)
+    날수 = 기록한_날_수(남김)
+
+    print()
+    print("[월별 비교 — %s별 합계 (%s)]" % (설정["분류열"], 단위))
+    print("  %-10s" % 설정["분류열"] + "".join("%10s" % 달 for 달 in 달들))
+    for 분류 in sorted(표, key=lambda k: -sum(표[k].values())):
+        print("  %-10s" % 분류 + "".join("%10s" % format(표[분류].get(달, 0), ",") for 달 in 달들))
+    전체 = [sum(표[분류].get(달, 0) for 분류 in 표) for 달 in 달들]
+    print("  %-10s" % "전체" + "".join("%10s" % format(v, ",") for v in 전체))
+    print("  %-10s" % "기록한 날" + "".join("%9d일" % 날수[달] for 달 in 달들))
+    print("  %-10s" % "하루 평균" + "".join("%10.1f" % (v / 날수[달]) for v, 달 in zip(전체, 달들)))
+
+
+def 인자_해석(인자들):
+    """명령줄 낱말을 (도메인, 월별) 로 바꾼다. 모르는 낱말이 있으면 ValueError."""
+    도메인 = config.사용할_도메인
+    월별 = False
+    for 낱말 in 인자들:
+        if 낱말 in config.DOMAINS:
+            도메인 = 낱말
+        elif 낱말 == "월별":
+            월별 = True
+        else:
+            raise ValueError("알 수 없는 낱말입니다: %s  (도메인: %s)"
+                             % (낱말, " / ".join(config.DOMAINS)))
+    return 도메인, 월별
+
+
+def main(인자들=None):
+    if 인자들 is None:
+        인자들 = sys.argv[1:]
+    try:
+        도메인, 월별 = 인자_해석(인자들)
+    except ValueError as 오류:
+        print(오류)
+        print()
+        print(도움말)
+        sys.exit(1)
+
+    설정 = config.DOMAINS[도메인]
     print("=== %s 분석 ===" % 설정["이름"])
 
-    행들 = 읽기(설정["파일"])
+    try:
+        행들 = 읽기(설정["파일"])
+    except FileNotFoundError:
+        print("데이터 파일이 없습니다: %s" % 설정["파일"])
+        sys.exit(1)
     print("읽은 행 수: %d" % len(행들))
 
     남김, 버림 = 정제(행들, 설정)
@@ -119,6 +198,8 @@ def main():
         " · ".join("%s %d" % (k, v) for k, v in 버림.items())))
 
     분석하고_출력하기(남김, 설정)
+    if 월별:
+        월별_비교_출력(남김, 설정)
 
 
 if __name__ == "__main__":
