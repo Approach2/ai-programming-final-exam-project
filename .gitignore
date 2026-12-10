@@ -1,2 +1,4 @@
 __pycache__/
 .pytest_cache/
+# 프로그램이 만드는 결과 파일
+결과/

@@ -5,8 +5,10 @@
     python main.py                  config.py 에 적힌 도메인으로 분석
     python main.py 공부시간          도메인을 골라 분석
     python main.py 공부시간 월별     분석 뒤에 과목별 월별 비교 표를 덧붙임
+    python main.py 공부시간 월별 저장  월별 비교 표를 결과/공부시간_월별.csv 로도 저장
 """
 import csv
+import os
 import sys
 
 import config
@@ -14,7 +16,8 @@ import config
 도움말 = """쓰는 법 (낱말 순서는 상관없습니다)
   python main.py                  config.py 에 적힌 도메인으로 분석
   python main.py 공부시간          도메인을 골라 분석
-  python main.py 공부시간 월별     분석 뒤에 과목별 월별 비교 표를 덧붙임"""
+  python main.py 공부시간 월별     분석 뒤에 과목별 월별 비교 표를 덧붙임
+  python main.py 공부시간 월별 저장  월별 비교 표를 결과/공부시간_월별.csv 로도 저장"""
 
 
 def 읽기(경로):
@@ -155,26 +158,51 @@ def 월별_비교_출력(남김, 설정):
     print("  %-10s" % "하루 평균" + "".join("%10.1f" % (v / 날수[달]) for v, 달 in zip(전체, 달들)))
 
 
+def 월별_표_저장(남김, 설정, 폴더="결과"):
+    """월별 비교 표를 CSV 로 저장하고, 저장한 경로를 돌려준다.
+
+    열: 분류 · 각 달 · 합계 /  맨 아래 줄: 전체
+    엑셀에서 열어도 한글이 깨지지 않도록 utf-8-sig 로 쓴다.
+    """
+    표, 달들 = 월별_합계(남김)
+    os.makedirs(폴더, exist_ok=True)
+    경로 = os.path.join(폴더, "%s_월별.csv" % 설정["이름"])
+    with open(경로, "w", encoding="utf-8-sig", newline="") as f:
+        쓰개 = csv.writer(f)
+        쓰개.writerow([설정["분류열"]] + 달들 + ["합계"])
+        for 분류 in sorted(표, key=lambda k: -sum(표[k].values())):
+            칸 = [표[분류].get(달, 0) for 달 in 달들]
+            쓰개.writerow([분류] + 칸 + [sum(칸)])
+        전체 = [sum(표[분류].get(달, 0) for 분류 in 표) for 달 in 달들]
+        쓰개.writerow(["전체"] + 전체 + [sum(전체)])
+    return 경로
+
+
 def 인자_해석(인자들):
-    """명령줄 낱말을 (도메인, 월별) 로 바꾼다. 모르는 낱말이 있으면 ValueError."""
+    """명령줄 낱말을 (도메인, 월별, 저장) 으로 바꾼다. 모르는 낱말이 있으면 ValueError."""
     도메인 = config.사용할_도메인
     월별 = False
+    저장 = False
     for 낱말 in 인자들:
         if 낱말 in config.DOMAINS:
             도메인 = 낱말
         elif 낱말 == "월별":
             월별 = True
+        elif 낱말 == "저장":
+            저장 = True
         else:
             raise ValueError("알 수 없는 낱말입니다: %s  (도메인: %s)"
                              % (낱말, " / ".join(config.DOMAINS)))
-    return 도메인, 월별
+    if 저장 and not 월별:
+        raise ValueError("「저장」은 「월별」과 함께 씁니다.  예) python main.py %s 월별 저장" % 도메인)
+    return 도메인, 월별, 저장
 
 
 def main(인자들=None):
     if 인자들 is None:
         인자들 = sys.argv[1:]
     try:
-        도메인, 월별 = 인자_해석(인자들)
+        도메인, 월별, 저장 = 인자_해석(인자들)
     except ValueError as 오류:
         print(오류)
         print()
@@ -200,6 +228,10 @@ def main(인자들=None):
     분석하고_출력하기(남김, 설정)
     if 월별:
         월별_비교_출력(남김, 설정)
+    if 저장:
+        경로 = 월별_표_저장(남김, 설정)
+        print()
+        print("월별 비교 표를 저장했습니다: %s" % 경로)
 
 
 if __name__ == "__main__":

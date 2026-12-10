@@ -11,14 +11,15 @@
     5. 없는 파일은 조용히 넘어가지 않고 오류를 낸다                  (fix ①)
     6. 실제 데이터 — 102 행 중 98 행, 과목 4 개, 총 14,091 분
     7. 월별 합계 — 과목과 달로 나눠 더한다                            (feat)
-    8. 명령줄 낱말 — 도메인 · 「월별」을 순서와 상관없이 알아듣는다     (feat)
+    8. 명령줄 낱말 — 도메인 · 「월별」 · 「저장」을 순서와 상관없이 알아듣는다  (feat)
+    9. 저장 — 월별 비교 표가 CSV 에 그대로 들어간다                   (feat)
 """
 import os
 
 import pytest
 
 import config
-from main import 읽기, 정제, 월별_합계, 기록한_날_수, 인자_해석
+from main import 읽기, 정제, 월별_합계, 기록한_날_수, 인자_해석, 월별_표_저장
 
 설정 = config.DOMAINS["공부시간"]
 폴더 = os.path.dirname(os.path.abspath(__file__))
@@ -83,8 +84,18 @@ def test_월별_합계는_과목과_달로_나눠_더하고_기록한_날을_센
 
 
 def test_명령줄_낱말은_순서와_상관없이_알아듣고_모르는_낱말은_거절한다():
-    assert 인자_해석([]) == (config.사용할_도메인, False)
-    assert 인자_해석(["공부시간", "월별"]) == ("공부시간", True)
-    assert 인자_해석(["월별", "공부시간"]) == ("공부시간", True)
+    assert 인자_해석([]) == (config.사용할_도메인, False, False)
+    assert 인자_해석(["공부시간", "월별"]) == ("공부시간", True, False)
+    assert 인자_해석(["저장", "월별", "공부시간"]) == ("공부시간", True, True)
     with pytest.raises(ValueError):
         인자_해석(["공부"])
+    with pytest.raises(ValueError):
+        인자_해석(["공부시간", "저장"])
+
+
+def test_저장하면_월별_비교_표가_CSV에_그대로_들어간다(tmp_path):
+    남김 = [("2026-03-30", "수학", 60), ("2026-04-01", "영어", 90), ("2026-04-02", "수학", 20)]
+    경로 = 월별_표_저장(남김, 설정, 폴더=str(tmp_path))
+    with open(경로, encoding="utf-8-sig") as f:
+        줄들 = f.read().splitlines()
+    assert 줄들 == ["과목,2026-03,2026-04,합계", "영어,0,90,90", "수학,60,20,80", "전체,60,110,170"]
